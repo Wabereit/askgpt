@@ -11,7 +11,16 @@
 //   CHATGPT_RELAY_URL        default http://127.0.0.1:8765
 //   CHATGPT_ASK_TIMEOUT_SEC  default 280 (relay clamps 1..900)
 import readline from "node:readline";
-import { randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
+import path from "node:path";
+
+// /ask uses one default web conversation per relay. Keep projects isolated.
+function bridgeSessionId(cwd) {
+  const root = path.resolve(typeof cwd === "string" && cwd ? cwd : process.cwd());
+  const key = process.platform === "win32" ? root.toLowerCase() : root;
+  const scope = JSON.stringify([RELAY_URL, key]);
+  return "chatgpt-" + createHash("sha256").update(scope).digest("hex").slice(0, 32);
+}
 
 const RELAY_URL = (process.env.CHATGPT_RELAY_URL || "http://127.0.0.1:8765").replace(/\/+$/, "");
 const rawTimeout = Number(process.env.CHATGPT_ASK_TIMEOUT_SEC || "280");
@@ -186,7 +195,7 @@ async function handleRequest(msg) {
       reply(id, {});
       return;
     case "session/new": {
-      const sessionId = `chatgpt-${randomUUID()}`;
+      const sessionId = bridgeSessionId(params?.cwd);
       getSession(sessionId, params?.cwd);
       log(`session/new -> ${sessionId}`);
       reply(id, { sessionId });
@@ -194,7 +203,7 @@ async function handleRequest(msg) {
     }
     case "session/list": {
       reply(id, {
-        sessions: [...sessions.values()].map((s) => ({
+        sessions: [...sessions.values()].filter(s => s.sessionId === bridgeSessionId(s.cwd)).map((s) => ({
           sessionId: s.sessionId,
           cwd: s.cwd,
           title: "ChatGPT web bridge",
