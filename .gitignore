@@ -1,0 +1,23 @@
+# Local runtime configuration and state (never commit user data)
+config.json
+state.db
+*.log
+.relay-test*
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+
+# Node / test dependencies
+node_modules/
+npm-debug.log*
+
+# Release artifacts (distributed via GitHub Releases, not the repository)
+*.zip
+dist/
+release/
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+*.swp

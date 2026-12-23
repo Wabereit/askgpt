@@ -1,0 +1,5 @@
+{
+  "conversationId": "current",
+  "port": 8765,
+  "relayUrl": "http://127.0.0.1:8765"
+}

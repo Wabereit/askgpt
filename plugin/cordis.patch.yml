@@ -1,0 +1,12 @@
+# The chatgpt-commander-bridge bundle patch: one host-only row over whatever base
+# layer the profile composes. The package is its own bundle, so installing it as
+# a profile bundle (`dsh plugin add link:<path>`, or adding it to
+# dsh.profile.bundles + linking it into the profile node_modules) installs and
+# activates the two tools: chatgpt_ask and chatgpt_bridge_status.
+- insert:
+    - id: chatgpt-commander-bridge
+      name: 'chatgpt-commander-bridge'
+      config:
+        # Default relay endpoint. Override here or with the CHATGPT_BRIDGE_URL
+        # environment variable (the environment variable wins when both are set).
+        relayUrl: 'http://127.0.0.1:8765'

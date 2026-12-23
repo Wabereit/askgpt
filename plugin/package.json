@@ -1,0 +1,40 @@
+{
+  "name": "chatgpt-commander-bridge",
+  "version": "1.0.4",
+  "description": "DeepSeek Harness tools (chatgpt_ask, chatgpt_bridge_status) that send questions to the user's logged-in ChatGPT page through the local AskGPT relay.",
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./bridge": "./lib/bridge.js",
+    "./tools": "./lib/tools.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "lib/",
+    "cordis.patch.yml",
+    "dsh-manifest.json",
+    "README.md"
+  ],
+  "license": "GPL-3.0-only",
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "peerDependencies": {
+    "@deepseek-ai/dsh-tools": "^0.2.2-rc.5"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/dsh-tools": {
+      "optional": true
+    }
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test test/plugin.test.mjs"
+  }
+}
