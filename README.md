@@ -13,6 +13,33 @@ AskGPT 是一个基于 Edge 浏览器扩展的本地自动化辅助工具，目�
 
 ---
 
+## 让 AI 搭子帮你一键安装
+
+把下面这段提示词直接复制给**任意 AI 助手 / Coding Agent**，它可以替你完成下载、解压、校验、安装脚本和 relay 启动检查：
+
+```text
+请帮我在这台 Windows 电脑上安装 GitHub 仓库 Wabereit/askgpt 的 AskGPT（非官方工具，包含 Edge 扩展、本地 relay 和 DSH Desktop 插件）。按以下步骤执行，不要跳过校验：
+
+1. 先阅读仓库 README.md，确认本机满足前置条件：Windows 10/11、已安装 DSH Desktop、Microsoft Edge、Python 3（3.8+）。缺少必需组件就停下来告诉我缺什么、怎么安装。
+2. 从最新 Release 下载名称匹配 askgpt-*-windows.zip 的安装包（Release 页面：https://github.com/Wabereit/askgpt/releases/latest ）。可用 GitHub API 查询资产下载链接：
+   https://api.github.com/repos/Wabereit/askgpt/releases/latest
+   把 zip 保存到 %USERPROFILE%\AskGPT 并解压；解压后会得到 %USERPROFILE%\AskGPT\askgpt-<版本>\ 目录（例如 askgpt-1.0.4）。
+3. 在解压目录中按包内 SHA256SUMS.txt 校验：逐行核对清单中每个文件的 SHA-256（PowerShell 可用 Get-FileHash -Algorithm SHA256 <文件>），有任何不一致就停止并告诉我，不要继续安装。
+4. 进入解压后的 askgpt-<版本> 目录（install.ps1 所在目录），执行安装脚本：
+   powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -ConversationId current
+   `current` 表示跟随我在 Edge 中当前打开并轮询的 ChatGPT 标签页；如果我在对话中给出了自己的 ChatGPT 对话链接，请把 current 换成该链接，例如 https://chatgpt.com/c/<对话ID>。只在需要时加 -SkipConnector；不要加 -Force。
+5. 检查 Python 3 可用，并在后台启动 relay（%USERPROFILE%\.dsh\chatgpt-commander-bridge\start-relay.cmd，或在该目录运行 python relay.py），保持它运行；然后访问 http://127.0.0.1:8765/health，确认返回 ok: true。启动失败就如实转告错误原文。
+6. 安全限制：不得读取、索取或保存我的 ChatGPT 账号、密码、Cookie、Token，也不要尝试代替我登录或绕过登录。
+7. 脚本能做的部分完成后，明确告诉我仍需我手动完成：
+   - 在 Edge 打开 edge://extensions，开启“开发人员模式”，选择“加载解压缩的扩展”，加载 %USERPROFILE%\.dsh\chatgpt-commander-bridge\extension；
+   - 在 Edge 中登录我自己的 ChatGPT 账号，并打开我要用的对话页（保持标签页打开）；
+   - 重启 DSH Desktop，然后确认 DSH 中能使用 chatgpt_ask。
+```
+
+> 说明：AI 搭子需要具备**下载文件**和**运行 PowerShell** 的能力；Edge 扩展加载、ChatGPT 登录以及重启 DSH Desktop 都无法由脚本代劳。不要把这套安装描述为“完全无需手动”。（`setup.cmd` 只是 `install.ps1` 的双击包装，参数与上面相同。）
+
+---
+
 ## 1. 前置条件
 
 | 组件 | 是否必需 | 说明 |
