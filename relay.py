@@ -421,17 +421,19 @@ class BridgeHandler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError):
             pass
 
-    def _handle_tolist(self) -> None:
+    def _handle_tolist(self, command) -> None:
         import re
         import subprocess
         from pathlib import Path
-        if (self.headers.get("X-AskGPT-Command") != "tolist" or
+        if (self.headers.get("X-AskGPT-Command") != command or
                 not re.fullmatch(r"chrome-extension://[a-p]{32}", self.headers.get("Origin", ""))):
             raise ApiError(403, "extension_required")
-        self._read_json_object()
+        current = self._read_json_object().get("current", "")
+        if not isinstance(current, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{0,128}", current):
+            raise ApiError(400, "invalid_conversation")
         try:
             result = subprocess.run(
-                ["node", str(Path(__file__).with_name("todsh.mjs")), "tolist"],
+                ["node", str(Path(__file__).with_name("todsh.mjs")), command, "--web", current],
                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                 timeout=22, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         except (OSError, subprocess.TimeoutExpired):
@@ -476,8 +478,8 @@ class BridgeHandler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         parsed = urlsplit(self.path)
         try:
-            if parsed.path == "/tolist":
-                self._handle_tolist()
+            if parsed.path in ("/tolist", "/toshow"):
+                self._handle_tolist(parsed.path[1:])
             elif parsed.path == "/todsh":
                 self._handle_todsh()
             elif parsed.path == "/ask":

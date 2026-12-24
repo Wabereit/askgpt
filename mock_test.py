@@ -897,7 +897,7 @@ def test_extension_static_invariants(_port: int) -> str:
         checks.append(label)
 
     require("MV3 manifest", manifest.get("manifest_version") == 3)
-    require("manifest version 1.1.0", manifest.get("version") == "1.1.0")
+    require("manifest version 1.3.8", manifest.get("version") == "1.3.8")
     require("idle is neutral gray", 'idle: { label: "idle", color: "#d1d5db" }' in content)
     require("sending is orange", 'sending: { label: "sending", color: "#f59e0b" }' in content)
     require("waiting is blue", 'waiting: { label: "waiting reply", color: "#38bdf8" }' in content)

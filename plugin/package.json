@@ -1,6 +1,6 @@
 {
   "name": "chatgpt-commander-bridge",
-  "version": "1.1.0",
+  "version": "1.3.8",
   "description": "DeepSeek Harness tools (chatgpt_ask, chatgpt_bridge_status) that send questions to the user's logged-in ChatGPT page through the local AskGPT relay.",
   "type": "module",
   "main": "index.js",

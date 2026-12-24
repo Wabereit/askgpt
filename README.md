@@ -1,4 +1,4 @@
-# AskGPT 1.1.0（Windows / DSH Desktop / Edge）
+# AskGPT 1.3.8（Windows / DSH Desktop / Edge）
 
 AskGPT 是一个基于 Edge 浏览器扩展的本地自动化辅助工具，目的是减少在项目和 ChatGPT 网页之间来回切换：它把当前项目中的问题送进**你自己已登录的 ChatGPT 网页**，再把回答带回项目。
 
@@ -23,7 +23,7 @@ AskGPT 是一个基于 Edge 浏览器扩展的本地自动化辅助工具，目�
 1. 先阅读仓库 README.md，确认本机满足前置条件：Windows 10/11、已安装 DSH Desktop、Microsoft Edge、Python 3（3.8+）。缺少必需组件就停下来告诉我缺什么、怎么安装。
 2. 从最新 Release 下载名称匹配 askgpt-*-windows.zip 的安装包（Release 页面：https://github.com/Wabereit/askgpt/releases/latest ）。可用 GitHub API 查询资产下载链接：
    https://api.github.com/repos/Wabereit/askgpt/releases/latest
-   把 zip 保存到 %USERPROFILE%\AskGPT 并解压；解压后会得到 %USERPROFILE%\AskGPT\askgpt-<版本>\ 目录（例如 askgpt-1.1.0）。
+   把 zip 保存到 %USERPROFILE%\AskGPT 并解压；解压后会得到 %USERPROFILE%\AskGPT\askgpt-<版本>\ 目录（例如 askgpt-1.3.8）。
 3. 在解压目录中按包内 SHA256SUMS.txt 校验：逐行核对清单中每个文件的 SHA-256（PowerShell 可用 Get-FileHash -Algorithm SHA256 <文件>），有任何不一致就停止并告诉我，不要继续安装。
 4. 进入解压后的 askgpt-<版本> 目录（install.ps1 所在目录），执行安装脚本：
    powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -ConversationId current
@@ -257,7 +257,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\uninstall.ps1 -DshHome "<�
 ## 7. 目录结构
 
 ```text
-askgpt-1.1.0/
+askgpt-1.3.8/
 ├─ install.ps1 / setup.cmd / uninstall.ps1
 ├─ verify.ps1                  自检脚本（临时目录，不污染真实配置）
 ├─ relay.py                    本地 relay（Python 标准库）
@@ -303,6 +303,12 @@ AskGPT 以 **GNU General Public License v3.0（GPL-3.0）** 发布。完整许�
 
 在 ChatGPT 输入 todsh 加空格和正文，按回车或点击发送。扩展拦截提交，发往默认 DSH 会话，附上网页链接。Shift+Enter 换行。失败保留草稿。网页本身仍可读取输入内容。
 
-在 DSH 输入 tolist 或 /tolist，也可以在安装目录执行 node todsh.mjs tolist。按网页 ID 和目标会话去重，显示最近成功转发时间。多个网页可以共享同一目标。未分配网页 ID 的新对话和旧版消息不计入历史。todsh-history 仅保存两端 ID 和时间，不保存正文。
+- tolist 显示所有成功转发关系及连接器可见的 DSH 会话。网页额外列出已加载侧栏中的未关联对话。没有记录不代表从未联系过。默认目标仅表示路由设置。
+- toshow 仅显示当前对话的对应详情。网页按地址中的对话 ID 筛选。DSH 使用当前会话 ID，命令行为 node todsh.mjs toshow dsh:session-<UUID>，也可设置 DSH_SESSION_ID。无法定位时不会自动使用默认目标。
+- 两端均支持带斜杠的指令。网页指令由扩展拦截，不提交聊天消息。重启中继、重载扩展并刷新网页后生效。历史目录 todsh-history 仅保存两端 ID 和最近转发时间。
 
-网页输入 tolist 或 /tolist 并发送，在当前页查看同一份列表。点击链接打开来源对话。查询不会发送聊天消息。更新后重启 relay.py、重载扩展并刷新网页。
+网页默认打开关系图，可切换到列表。当前 GPT 对话置顶，实线表示成功转发，虚线仅表示默认目标。无转发记录的 DSH 会话默认折叠，搜索标题或 ID 时自动展开匹配项。
+
+关系图支持拖动两端卡片，连线跟随，松手后自动回位。启用系统减少动态效果时直接复位。
+
+气泡两端阻尼为 1×，离开端点后快速升高，在行程的 20% 至 80% 保持峰值。峰值滑杆范围 1–6×，默认 6×。显示实时阻尼、跟随时间常数和拖动位移，设置保存在本地。

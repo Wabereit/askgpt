@@ -42,7 +42,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$Version = '1.1.0'
+$Version = '1.3.8'
 $PackageRoot = $PSScriptRoot
 
 function Write-Utf8NoBom {
@@ -228,6 +228,9 @@ New-Item -ItemType Directory -Path $bridgeDir -Force | Out-Null
 $tolistDir = Join-Path $DshHome 'skills\tolist'
 New-Item -ItemType Directory -Path $tolistDir -Force | Out-Null
 Copy-Item -LiteralPath (Join-Path $PackageRoot 'tolist\SKILL.md') -Destination $tolistDir -Force
+$toshowDir = Join-Path $DshHome 'skills\toshow'
+New-Item -ItemType Directory -Path $toshowDir -Force | Out-Null
+Copy-Item -LiteralPath (Join-Path $PackageRoot 'toshow\SKILL.md') -Destination $toshowDir -Force
 Copy-Item -LiteralPath (Join-Path $PackageRoot 'todsh.mjs') -Destination (Join-Path $bridgeDir 'todsh.mjs') -Force
 Copy-Item -LiteralPath (Join-Path $PackageRoot 'relay.py') -Destination (Join-Path $bridgeDir 'relay.py') -Force
 Copy-Item -LiteralPath (Join-Path $PackageRoot 'start-relay.cmd') -Destination (Join-Path $bridgeDir 'start-relay.cmd') -Force

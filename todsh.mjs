@@ -5,29 +5,51 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const dir = fileURLToPath(new URL(".", import.meta.url));
 const records = path.join(dir, "todsh-history");
-const listing = process.argv[2] === "tolist";
+const mode = process.argv[2];
+const listing = mode === "tolist" || mode === "toshow";
 const targetFile = path.join(dir, "todsh.target");
 
-function showList(sessions = []) {
-  const label = id => {
-    const title = sessions.find(s => s.id === id)?.title;
-    return title ? title + " (" + id + ")" : id;
-  };
+function showList(sessions = null) {
   const target = fs.existsSync(targetFile) ? fs.readFileSync(targetFile, "utf8").trim() : "";
-  console.log("当前默认 DSH 目标  " + (target ? label(target) : "未配置"));
+  const web = process.argv[3] === "--web";
+  const current = web ? (process.argv[4] || "") : (process.argv[3] || process.env.DSH_SESSION_ID || "");
+  const active = current.startsWith("session-") ? "dsh:" + current : current;
+  const names = new Map((sessions || []).filter(s => s.id.startsWith("dsh:"))
+    .map(s => [s.id, (s.title || "未命名").replace(/\s+/g, " ")]));
   const rows = [];
   for (const file of fs.existsSync(records) ? fs.readdirSync(records) : []) {
     if (!file.endsWith(".json")) continue;
     try {
       const row = JSON.parse(fs.readFileSync(path.join(records, file), "utf8"));
-      rows.push(row);
+      if (/^[\w-]{1,128}$/.test(row.id) && /^dsh:[\w-]+$/.test(row.target) && Date.parse(row.time))
+        rows.push(row);
     } catch { console.warn("跳过无法读取的记录", file); }
   }
-  if (!rows.length) console.log("暂无带网页来源的成功转发记录。");
-  for (const row of rows.sort((a,b) => b.time.localeCompare(a.time))) {
-    console.log("https://chatgpt.com/c/" + row.id + " → " + label(row.target) +
-      "  最近转发 " + new Date(row.time).toLocaleString("zh-CN"));
+  rows.sort((a,b) => b.time.localeCompare(a.time));
+  const all = mode === "tolist";
+  const visible = rows.filter(r => all || (web ? r.id === current : r.target === active));
+  const result = visible.map(r => [r.id, r.target, new Date(r.time).toLocaleString("zh-CN")]);
+  if (all) {
+    const seen = new Set(rows.map(r => r.target));
+    for (const id of new Set([...names.keys(), target])) {
+      if (id && !seen.has(id)) result.push(["", id, "无转发记录"]);
+    }
+  } else if (web && (!visible.length || (target && !visible.some(r => r.target === target)))) {
+    result.push([current, target, "无转发记录"]);
+  } else if (!web && !visible.length && active.startsWith("dsh:")) {
+    result.push(["", active, "无转发记录"]);
   }
+  const output = result.map(([gpt, dsh, status]) => ({
+    gpt, dsh, title: names.get(dsh) || (dsh ? "未获取标题" : "未配置"),
+    status, defaultTarget: !!target && dsh === target
+  }));
+  const warning = !all && !web && !active.startsWith("dsh:") ? "无法识别当前 DSH 会话，请提供当前会话 ID。" :
+    !sessions ? "连接器离线，只显示本地记录。" : "";
+  if (web) return console.log(JSON.stringify({ rows: output, warning }));
+  if (warning) console.log(warning);
+  console.log("ChatGPT 对话\tDSH 会话\t会话 ID\t最近转发");
+  for (const r of output) console.log([r.gpt ? "https://chatgpt.com/c/" + r.gpt : "—",
+    r.title + (r.defaultTarget ? " [默认]" : ""), r.dsh, r.status].join("\t"));
 }
 
 function recordDelivery(text, target) {
@@ -54,14 +76,14 @@ try {
     { scopes: [service], ttl_seconds: 60, principal: "askgpt-todsh" }, { timeoutMs: 5000 });
   const opts = { instance: tunnel.device_id, timeoutMs: 10000 };
   if (listing) {
-    const result = await mesh.unary(service, "get_sessions", { agent_id: "dsh" }, opts);
+    const result = await mesh.unary(service, "get_sessions", { agent: "dsh" }, opts);
     showList(result.sessions);
     return;
   }
   const { session_id, text, client_msg_id } = JSON.parse(fs.readFileSync(0, "utf8"));
   if (!/^dsh:session-[a-f0-9-]{36}$/i.test(session_id)) throw Error("Invalid DSH target");
   if (process.argv.includes("--check")) {
-    const result = await mesh.unary(service, "get_sessions", { agent_id: "dsh" }, opts);
+    const result = await mesh.unary(service, "get_sessions", { agent: "dsh" }, opts);
     console.log(Object.keys(result), JSON.stringify(result).includes(session_id));
   } else {
     await mesh.unary(service, "send", {

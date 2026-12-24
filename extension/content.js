@@ -3091,27 +3091,577 @@ async function handleRequest(request) {
 /* ------------------------------------------------------------------ */
 
 // Only intercept a real send gesture in the main composer, never transcript text.
-function showDshList(result) {
+function showDshList(result, command, current) {
+  const { rows, warning } = JSON.parse(result);
+  const titles = new Map();
+  for (const a of document.querySelectorAll('nav a[href*="/c/"],aside a[href*="/c/"]')) {
+    const id = /\/c\/([\w-]+)\/?$/.exec(a.pathname)?.[1];
+    if (id && a.origin === location.origin) titles.set(id, a.innerText.trim());
+  }
+  if (current && !titles.get(current)) titles.set(current, document.title);
+  if (command === "tolist") {
+    const known = new Set(rows.map(r => r.gpt));
+    for (const gpt of titles.keys()) if (!known.has(gpt))
+      rows.push({ gpt, title: "—", status: "无转发记录" });
+  }
   const host = document.createElement("div");
   const shadow = host.attachShadow({ mode: "closed" });
-  const dialog = document.createElement("dialog");
-  dialog.style.cssText = "width:min(680px,85vw);max-height:70vh;overflow:auto;padding:24px;border:1px solid #999;border-radius:16px;background:Canvas;color:CanvasText;font:15px/1.7 system-ui;white-space:pre-wrap;overflow-wrap:anywhere";
-  const close = document.createElement("button");
-  close.textContent = "关闭";
-  close.style.cssText = "float:right;cursor:pointer;padding:4px 12px";
+  const el = (tag, parent, text = "") => {
+    const item = document.createElement(tag);
+    item.textContent = text;
+    parent.append(item);
+    return item;
+  };
+  const dialog = el("dialog", shadow);
+  const style = el("style", shadow);
+  style.textContent = `
+    *{box-sizing:border-box}
+    dialog{--mint:#BCEBD9;--pale:#CCFFCC;--bg:#FFFFFF;text-align:left;--panel:#FFFFFF;--line:#E4E5E8;--fg:#232529;--muted:#636871;--green:#236648;--blue:#555B64;
+      color-scheme:light;background:var(--bg);color:var(--fg);width:min(900px,95vw);max-width:none;max-height:86dvh;
+      border:1px solid var(--line);border-radius:20px;padding:0;box-shadow:0 22px 90px #11131833;font:14px/1.5 system-ui,"Microsoft YaHei",sans-serif;overflow:hidden}
+    dialog[open]{display:flex;flex-direction:column}
+    dialog::backdrop{background:#10111480;backdrop-filter:blur(4px)}
+    header,footer,.tools,.bar,.tabs,.legend{display:flex;align-items:center;gap:10px}
+    header{padding:20px 24px 14px}h2{margin:0;font-size:19px;font-weight:650;flex:1}
+    button,input{font:inherit;color:inherit;background:none;border:0;border-radius:9px;padding:8px 14px;cursor:pointer}
+    button:hover,summary:hover{background:#191B200B}button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--green)}
+    header button{font-size:22px;line-height:1;color:var(--muted);padding:7px 10px}
+    .tools{padding:0 24px 16px;justify-content:space-between;flex-wrap:wrap;border-bottom:1px solid var(--line)}
+    .tabs{background:#EFF0F2;border-radius:11px;padding:3px;gap:3px}
+    .tabs button{color:var(--muted);padding:6px 15px;font-size:13px}
+    input{cursor:text;border:1px solid var(--line);background:#FFFFFF;width:min(260px,100%);font-size:13px}
+    main{overflow:auto;overscroll-behavior:contain;padding:18px 24px;min-height:100px}
+    .map{background:radial-gradient(#E2E4E7 0.85px,transparent 1px) 0 0/18px 18px,#F8F9FA;border:1px solid var(--line);border-radius:14px;padding:16px}
+    .bar,.pair{display:grid;grid-template-columns:minmax(0,40%) 20% minmax(0,40%);align-items:center;gap:0}
+    .bar{font-size:12px;font-weight:600;letter-spacing:.4px;margin-bottom:8px}
+    .bar span:first-child{color:var(--green)}.bar span:last-child{grid-column:3;color:var(--blue)}
+    .pair{position:relative;margin:0}.pair+.pair{margin-top:10px}
+    .stack{display:grid;gap:12px;min-width:0}
+    .node{position:relative;padding:11px 14px;border:1px solid #DFE1E4;background:var(--panel);border-radius:12px;min-width:0;box-shadow:0 3px 8px #15171A0A}
+    .map svg{pointer-events:none}
+    .map .node{cursor:grab;touch-action:none;user-select:none;transition:box-shadow .18s}
+    .map .node a{-webkit-user-drag:none}
+    .map .node.moving,.map .node.moving a{cursor:grabbing}
+    .map .node.moving{z-index:5;border-color:#65BC91;box-shadow:0 0 0 3px #B3F5CD66,0 13px 30px #143C2926,0 2px 5px #10182012;will-change:transform}
+    .map .node{text-align:center;height:82px;display:flex;flex-direction:column;justify-content:center}
+    .target{border-color:#95D99E;background:var(--pale);--fg:#173D27}
+    .current{border-color:#89CDB4;background:var(--mint);--fg:#103D30}
+    a,strong,small{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+    a,strong{font-weight:600;color:var(--fg);text-decoration:none}
+    a:hover{color:var(--green);text-decoration:underline}
+    small,footer,.hint,summary{font-size:12px;color:var(--muted)}
+    small{margin-top:4px}.current small{color:#164F3F}.target small{color:#285D37}
+    svg{width:100%;height:100%;display:block;overflow:visible}
+    .list .pair{border-bottom:1px solid var(--line);padding:6px 0;margin:0}
+    .list .node{border:0;box-shadow:none;background:none;padding:8px 4px}
+    .list a,.list strong{white-space:normal;overflow-wrap:anywhere}
+    .arrow{text-align:center;color:var(--green)}
+    details{margin-top:12px;border:1px solid var(--line);border-radius:11px;overflow:hidden}
+    summary{cursor:pointer;padding:11px 14px;font-size:13px}
+    details .node{border:0;box-shadow:none;border-radius:0;border-top:1px solid var(--line)}
+    .hint{padding:10px 0;margin:0}footer{border-top:1px solid var(--line);padding:12px 24px;flex-wrap:wrap;justify-content:space-between}
+    input::placeholder{color:#727780}
+    .list .current{background:var(--mint);padding-inline:10px}
+    .list .target{background:var(--pale);padding-inline:10px}
+    .current small,.target small{font-weight:550}
+    .current a:hover{color:#232529}
+    header{display:grid;grid-template-columns:38px 1fr 38px}
+    h2{grid-column:2;text-align:center}
+    header button{grid-column:3}
+    .tabs{position:relative;overflow:hidden;gap:0;touch-action:pan-y;user-select:none;isolation:isolate}
+    .tabs::before{content:"";position:absolute;pointer-events:none;left:3px;top:50%;margin-top:-16px;width:68px;height:32px;clip-path:var(--contour,none);
+      background:var(--tint,var(--mint));border-radius:10px;box-shadow:0 2px 5px #1829351c,inset 0 1px 0 #ffffff70;
+      transform:translateX(var(--slide,0%)) scale(var(--sx,1),var(--sy,1));will-change:transform}
+    .tabs button{position:relative;overflow:hidden;width:68px;flex:none;padding:6px 0;cursor:grab;background:transparent;box-shadow:none}
+    .tabs button:active{cursor:grabbing}
+    .tabs button:first-child{transform:translateX(calc(-1 * var(--push,0px))) scale(var(--leftScale,1))}
+    .tabs button:last-child{transform:translateX(var(--push,0px)) scale(var(--rightScale,1))}
+    .tabs button[aria-pressed=true]{font-weight:600;color:#173C32}
+    .flash{position:absolute;pointer-events:none;width:14px;height:14px;top:50%;left:50%;margin:-7px;border-radius:50%;background:white;animation:flash .34s ease-out forwards}
+    @keyframes flash{from{transform:scale(.3);opacity:1}to{transform:scale(7);opacity:0}}
+    .map .node{transition:box-shadow .18s,scale .22s cubic-bezier(.2,.9,.25,1.3),background-color .2s,border-color .2s}
+    .map .stack .node{transform-origin:right center}
+    .map .target{transform-origin:left center}
+    dialog[data-view=list]{--bg:#F5F8FC;--panel:#F0F5FB;--line:#D8E3EF;--green:#435F83;--blue:#496688;--muted:#566B82;--fg:#22364B}
+    dialog[data-view=list] details .node{background:#EDF3FA;--fg:#294764;border-color:#D5E2F1}
+    dialog[data-view=list] details .node:nth-of-type(even){background:#E5EFFA}
+    dialog[data-view=list] details .node:hover{background:#D8E8F8}
+    dialog[data-view=list] details .node small{color:#526E8E}
+    dialog[data-view=list] .tabs{background:#E3EBF5}
+    dialog[data-view=list] button[aria-pressed=true]{color:#203D61}
+    .list{background:#EDF3FA;border:1px solid var(--line);padding:14px;border-radius:14px}
+    .list .node{background:#FAFCFF;padding:10px}
+    .list .current{background:#D3E4F6;--fg:#1F3F63}
+    .list .target{background:#E1ECF9;--fg:#2A4667}
+    .list .node small{color:#486580}
+    .list .pair:last-child{border:0}
+    @media(prefers-reduced-motion:reduce){.tabs button,.map .node{transition:none}}
+    footer{flex-shrink:0;gap:6px 16px}
+    .tuning{display:flex;align-items:center;gap:8px;flex:1 1 285px;flex-wrap:wrap;font-variant-numeric:tabular-nums}
+    .tuning label{display:flex;flex:1;align-items:center;gap:9px;white-space:nowrap;color:var(--fg);font-weight:600}
+    .tuning input[type=range]{width:auto;min-width:76px;flex:1;padding:0;margin:0;height:22px;cursor:ew-resize;accent-color:#418D77}
+    [data-view=list] .tuning input[type=range]{accent-color:#5278A4}
+    .tuning output{font-size:14px;color:var(--fg);font-weight:650;min-width:38px}
+    .tuning button{padding:3px 7px;border:1px solid var(--line);font-size:12px}
+    .tuning small{flex:1 0 100%;margin:0;white-space:normal;overflow-wrap:anywhere}
+    @media(max-width:580px){header,.tools,main,footer{padding:12px}.map{padding:9px}.node{padding:7px}.bar,.pair{grid-template-columns:minmax(0,43%) 14% minmax(0,43%)}input{width:100%}dialog{font-size:13px}h2{font-size:16px}small{font-size:11px}}
+  `;
+  const head = el("header", dialog);
+  el("h2", head, command === "tolist" ? "会话关系" : "当前对话");
+  const close = el("button", head, "×");
+  close.setAttribute("aria-label", "关闭");
   close.onclick = () => dialog.close();
   dialog.onclose = () => host.remove();
-  dialog.append(close, "ChatGPT → DSH\n\n");
-  for (const part of result.split(/(https:\/\/chatgpt\.com\/c\/[a-zA-Z0-9_-]+)/)) {
-    if (part.startsWith("https://chatgpt.com/c/")) {
-      const link = document.createElement("a");
-      link.href = link.textContent = part;
-      link.target = "_blank";
-      link.rel = "noopener noreferrer";
-      dialog.append(link);
-    } else dialog.append(part);
+  const tools = el("div", dialog); tools.className = "tools";
+  const tabs = el("div", tools); tabs.className = "tabs";
+  const graph = el("button", tabs, "关系图");
+  const list = el("button", tabs, "列表");
+  const search = el("input", tools);
+  search.type = "search"; search.placeholder = "搜索对话、会话或 ID";
+  const main = el("main", dialog);
+  const foot = el("footer", dialog);
+  const summary = el("span",foot);
+  const tuning = el("div",foot); tuning.className = "tuning";
+  const label = el("label",tuning,"峰值阻尼");
+  const slider = el("input",label);
+  slider.type = "range"; slider.min = "1"; slider.max = "6"; slider.step = "0.1";
+  const readout = el("output",tuning);
+  const reset = el("button",tuning,"重置");
+  const stats = el("small",tuning);
+  const pref = "askgpt.thumb.peak.v2";
+  let damping = 6;
+  try {
+    const saved = Number(localStorage.getItem(pref));
+    if (saved >= 1 && saved <= 6) damping = saved;
+  } catch {}
+  slider.value = String(damping);
+  const ramp = .20;
+  function resistance(p) {
+    const t = Math.min(1, Math.max(0, Math.min(p,1-p)) / ramp);
+    return 1 + (damping-1)*t*(2-t);
   }
-  shadow.append(dialog);
+  // Integrate resistance over the track so reversing a drag retraces the same path.
+  function effort(p) {
+    const near = d => {
+      const t = Math.min(1, d/ramp);
+      return d + (damping-1)*(ramp*t*t*(1-t/3) + Math.max(0,d-ramp));
+    };
+    return p <= .5 ? near(p) : 2*near(.5)-near(1-p);
+  }
+  function positionAt(value) {
+    const total = effort(1);
+    if (value <= 0) return value;
+    if (value >= total) return 1 + value-total;
+    let lo = 0, hi = 1;
+    for (let i=0;i<22;i++) {
+      const mid = (lo+hi)/2;
+      if (effort(mid)<value) lo=mid;
+      else hi=mid;
+    }
+    return (lo+hi)/2;
+  }
+  let lastMouse = 0, lastTravel = 0;
+  function displayStats(p = 0, mouse = lastMouse, distance = lastTravel) {
+    lastMouse = mouse;
+    lastTravel = distance;
+    const current = resistance(p);
+    stats.textContent = "实时 " + current.toFixed(2) + "×　时间常数 " + Math.round(24*current) +
+      " ms　鼠标 " + Math.abs(mouse).toFixed(0) + " px　气泡 " + Math.abs(distance).toFixed(1) + " px";
+  }
+  function tune() {
+    damping = Number(slider.value);
+    readout.textContent = damping.toFixed(1) + "×";
+    displayStats();
+    try { localStorage.setItem(pref, String(damping)); } catch {}
+  }
+  readout.textContent = damping.toFixed(1) + "×";
+  displayStats();
+  slider.oninput = tune;
+  reset.onclick = () => { slider.value = "6"; tune(); };
+  const linked = r => r.gpt && r.dsh && r.status !== "无转发记录";
+  const rank = r => current && r.gpt === current ? 0 : linked(r) ? 1 : r.gpt ? 2 : 3;
+  rows.sort((a,b) => rank(a) - rank(b));
+  let map = true;
+  function node(parent, r, gpt) {
+    const card = el("div", parent);
+    const here = gpt && current && current === r.gpt;
+    card.className = "node" + (here ? " current" : gpt ? "" : " target");
+    const id = gpt ? r.gpt : r.dsh;
+    const name = gpt ? titles.get(id) || (id ? "GPT · " + id.slice(0,8) : "新对话") : r.title;
+    const title = el(gpt && id ? "a" : "strong", card, name);
+    card.title = [name,id,r.status].filter(Boolean).join("\n");
+    if (gpt && id) {
+      title.href = "https://chatgpt.com/c/" + encodeURIComponent(id);
+      title.target = "_blank"; title.rel = "noopener noreferrer";
+    }
+    const tag = gpt ? (here ? "当前 · " : "") + (linked(r) ? r.status.replace(/^\d{4}[年/.-]/, "").replace(/(\d{1,2}:\d{2}):\d{2}$/, "$1") : "暂无转发")
+      : (r.defaultTarget ? "默认目标 · " : "") + (id ? id.slice(-8) : "未配置");
+    el("small", card, tag);
+    return card;
+  }
+  function enableMotion(cards, svg) {
+    // Read live anchors so that several cards can spring back independently.
+    function redraw() {
+      if (!svg) return;
+      const box = svg.getBoundingClientRect();
+      if (!box.width) return;
+      const sx = 160 / box.width;
+      const dest = cards[cards.length - 1].getBoundingClientRect();
+      const x2 = (dest.left - box.left) * sx;
+      const y2 = dest.top + dest.height / 2 - box.top;
+      for (let i = 0; i < cards.length - 1; i++) {
+        const src = cards[i].getBoundingClientRect();
+        const x = (src.right - box.left) * sx;
+        const y = src.top + src.height / 2 - box.top;
+        const bend = Math.max(36, Math.abs(x2 - x) * .45);
+        svg.children[i].setAttribute("d", "M"+x+" "+y+" C"+(x+bend)+" "+y+" "+(x2-bend)+" "+y2+" "+(x2-8)+" "+y2);
+      }
+      svg.lastElementChild.setAttribute("transform", "translate("+(x2-160)+" "+(y2-box.height/2)+")");
+    }
+    for (const card of cards) {
+      let drag, frame, x = 0, y = 0, suppress = false;
+      function move(dx, dy, tilt) {
+        x = dx; y = dy;
+        card.style.transform = dx || dy || tilt ? "translate("+dx+"px,"+dy+"px) rotate("+tilt+"deg)" : "";
+        redraw();
+      }
+      card.ondragstart = () => false;
+      card.onclick = e => {
+        if (suppress && e.detail !== 0) { e.preventDefault(); e.stopPropagation(); }
+        suppress = false;
+      };
+      card.onpointerdown = e => {
+        if (drag || !e.isPrimary || e.button !== 0) return;
+        suppress = false;
+        cancelAnimationFrame(frame);
+        frame = null;
+        drag = { id:e.pointerId, left:e.clientX, top:e.clientY, x, y,
+          tx:x, ty:y, vx:0, vy:0, last:performance.now(),
+          limit:Math.max(110, Math.min(300, dialog.clientWidth * .35)),
+          reduced:window.matchMedia("(prefers-reduced-motion: reduce)").matches };
+        // Capture on the original element to keep normal link clicks working.
+        e.target.setPointerCapture(e.pointerId);
+      };
+      function follow(now) {
+        frame = null;
+        if (!drag || !card.isConnected || !dialog.open) return;
+        const dt = Math.max(.001, (now - drag.last) / 1000);
+        drag.last = now;
+        // Short, frame-rate independent lag; settle even when the pointer stops.
+        const gain = 1 - Math.exp(-dt / .048);
+        const dx = drag.tx - x, dy = drag.ty - y;
+        if (Math.hypot(dx, dy) < .12) {
+          drag.vx = drag.vy = 0;
+          move(drag.tx, drag.ty, 0);
+          return;
+        }
+        drag.vx = dx * gain / dt;
+        drag.vy = dy * gain / dt;
+        move(x + dx * gain, y + dy * gain, 0);
+        frame = requestAnimationFrame(follow);
+      }
+      card.onpointermove = e => {
+        if (!drag || drag.id !== e.pointerId) return;
+        const dx = e.clientX - drag.left, dy = e.clientY - drag.top;
+        if (!suppress && Math.hypot(dx, dy) < 5) return;
+        suppress = true;
+        card.classList.add("moving");
+        // Apply resistance radially, preserving direction on diagonal pulls.
+        const ratio = 1 / (1 + 2 * Math.hypot(dx,dy) / drag.limit);
+        drag.tx = drag.x + dx * ratio;
+        drag.ty = drag.y + dy * ratio;
+        if (drag.reduced) move(drag.tx,drag.ty,0);
+        else if (frame === null) frame = requestAnimationFrame(follow);
+      };
+      function release(e) {
+        if (!drag || drag.id !== e.pointerId) return;
+        cancelAnimationFrame(frame);
+        const speed = Math.hypot(drag.vx, drag.vy);
+        const carry = e.type === "pointercancel" ? 0 : Math.min(.52, 720 / (speed || 1));
+        const vx = drag.vx * carry, vy = drag.vy * carry;
+        drag = null;
+        const startX = x, startY = y;
+        const finish = () => { card.classList.remove("moving"); move(0,0,0); };
+        if ((!x && !y) || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return finish();
+        const start = performance.now();
+        const tilt = Math.sign(x || y) * Math.min(2.6, Math.hypot(x,y) / 32);
+        function tick(now) {
+          if (!card.isConnected || !dialog.open) return;
+          const t = Math.max(0, (now-start)/1000);
+          if (t >= .78) return finish();
+          // Damped spring with the measured release velocity as initial velocity.
+          const decay = Math.exp(-11*t);
+          const impulse = Math.sin(17*t) / 17;
+          const spring = Math.cos(17*t) + 11 * impulse;
+          const wiggle = tilt * Math.sin(26*t) * Math.exp(-6.5*t);
+          move(decay*(startX*spring + vx*impulse), decay*(startY*spring + vy*impulse), wiggle);
+          frame = requestAnimationFrame(tick);
+        }
+        frame = requestAnimationFrame(tick);
+      }
+      card.onpointerup = card.onpointercancel = card.onlostpointercapture = release;
+    }
+  }
+  function wires(pair, group) {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg","svg");
+    const height = group.length * 94 - 12;
+    svg.setAttribute("viewBox", "0 0 160 " + height);
+    svg.setAttribute("preserveAspectRatio", "none");
+    svg.style.height = height + "px";
+    svg.setAttribute("aria-hidden","true");
+    pair.append(svg);
+    const mid = height / 2;
+    group.forEach((r,i) => {
+      const path = document.createElementNS(svg.namespaceURI, "path");
+      path.setAttribute("d", "M0 " + (41+i*94) + " C72 " + (41+i*94) + " 84 " + mid + " 152 " + mid);
+      path.setAttribute("fill","none");
+      path.setAttribute("stroke",linked(r) ? "#639D88" : "#A3A7AF");
+      path.setAttribute("stroke-width","1.6");
+      path.setAttribute("vector-effect","non-scaling-stroke");
+      if (!linked(r)) path.setAttribute("stroke-dasharray","5 5");
+      svg.append(path);
+    });
+    const arrow = document.createElementNS(svg.namespaceURI,"path");
+    arrow.setAttribute("d","M149 "+(mid-5)+" L160 "+mid+" L149 "+(mid+5)+" Z");
+    arrow.setAttribute("fill",linked(group[0]) ? "#639D88" : "#A3A7AF");
+    svg.append(arrow);
+    return svg;
+  }
+  function render() {
+    dialog.setAttribute("data-view", map ? "map" : "list");
+    graph.setAttribute("aria-pressed", String(map));
+    list.setAttribute("aria-pressed", String(!map));
+    main.replaceChildren(); main.scrollTop = 0;
+    const q = search.value.trim().toLowerCase();
+    const visible = rows.filter(r => [titles.get(r.gpt), r.gpt, r.dsh, r.title].join(" ").toLowerCase().includes(q));
+    const fallback = rows.find(r => r.defaultTarget && r.dsh);
+    const groups = new Map(), other = [], dsh = [];
+    for (const r of visible) {
+      if (!r.gpt && command === "tolist") {
+        if (!(r.defaultTarget && visible.some(v => current && v.gpt === current && !v.dsh))) dsh.push(r);
+        continue;
+      }
+      if (!linked(r) && r.gpt !== current && command === "tolist") { other.push(r); continue; }
+      const entry = !r.dsh && fallback ? {...r, dsh:fallback.dsh, title:fallback.title, defaultTarget:true} : r;
+      const key = map ? (linked(r) ? "history:" : "default:") + entry.dsh : groups.size;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(entry);
+    }
+    if (warning) el("p", main, warning).className = "hint";
+    if (groups.size) {
+      const body = el("div",main); body.className = map ? "map" : "list";
+      const bar = el("div",body); bar.className = "bar";
+      el("span",bar,"●  ChatGPT 对话"); el("span",bar,"●  DSH 会话");
+      for (const group of groups.values()) {
+        const pair = el("div",body); pair.className = "pair";
+        const stack = el("div",pair); stack.className = "stack";
+        const cards = group.map(r => node(stack,r,true));
+        const r = group[0];
+        let svg;
+        if (map && r.dsh) svg = wires(pair,group);
+        else el("div",pair, linked(r) ? "→" : r.dsh ? "⇢" : "—").className = "arrow";
+        if (r.dsh) cards.push(node(pair,r,false));
+        else el("small",pair,"未配置目标");
+        if (map) enableMotion(cards,svg);
+      }
+    } else if (!visible.length) el("p",main,q ? "没有匹配的会话" : "暂无会话").className = "hint";
+    else if (!q) el("p",main,"暂无转发记录。使用 todsh 成功发送后，关系会显示在这里。").className = "hint";
+    function section(label, items, gpt) {
+      if (!items.length) return;
+      const box = el("details",main);
+      box.open = !!q || gpt && !groups.size;
+      el("summary",box,label + "  ·  " + items.length);
+      for (const r of items) node(box,r,gpt);
+    }
+    section("其他 GPT 对话",other,true);
+    section("无转发记录的 DSH 会话",dsh,false);
+    summary.textContent = "已转发 " + visible.filter(linked).length + " 组";
+    summary.title = map ? "实线：已转发，虚线：默认目标" : "悬停查看完整 ID 和时间";
+  }
+  function switchView(button) {
+    const changed = map !== (button === graph);
+    map = button === graph;
+    if (changed) render();
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const flash = el("span", button);
+    flash.className = "flash";
+    flash.onanimationend = () => flash.remove();
+    if (changed) main.animate([
+      {opacity:.4, transform:"translateX(" + (map ? -8 : 8) + "px)"},
+      {opacity:1, transform:"translateX(0)"}
+    ], {duration:230, easing:"cubic-bezier(.2,.7,.2,1)"});
+  }
+  // The thumb and both labels share a single continuous position.
+  let slide = null, slid = false, progress = 0, settling = 0;
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const lobeCrossover = .39;
+  // Quintic easing joins both plateaus with zero slope and acceleration.
+  function smoothPhase(t) {
+    const u = Math.max(0, Math.min(1, t));
+    return u*u*u*(10 + u*(6*u-15));
+  }
+  // Smooth horizontal pointer speed in CSS pixels per second. Time-based
+  // filtering keeps the same feel at different mouse polling rates.
+  function sampleSpeed(state, x, now) {
+    const dt = Math.max(1,now-state.sampleTime);
+    const speed = Math.min(3000, Math.abs(x-state.sampleX)*1000/dt);
+    state.speed += (speed-state.speed)*(1-Math.exp(-dt/42));
+    state.sampleX = x;
+    state.sampleTime = now;
+    return smoothPhase((state.speed-100)/1100);
+  }
+  // Work in travel coordinates: the moving tip is always on the right.
+  function lobeShape(p, fast = 0) {
+    const width = .12 + .26*fast;
+    const phase = smoothPhase(.5 + (p-lobeCrossover)/width);
+    const appear = smoothPhase(p/.095);
+    const bud = smoothPhase((p-.115)/.18);
+    const close = smoothPhase((p-.51)/.32);
+    const merge = smoothPhase((p-.86)/.14);
+    const mix = (a,b,t) => a+(b-a)*t;
+    const left = mix(0,8.5,phase)*(1-merge);
+    const right = appear*mix(mix(14.85,8.5,bud),0,phase);
+    const waist = appear*mix(15, mix(12.8,10.7,close),bud)*(1-merge);
+    const cx = mix(48, mix(43, mix(24,15,close),phase),appear);
+    // A short, nearly flat tip grows into a lobe. The trailing shoulder
+    // then moves in until only a few pixels separate the two lobes.
+    const a = mix(14,mix(17,mix(10,7,close),phase),appear);
+    const b = mix(54,mix(65,mix(59,54,phase),bud),appear);
+    const span = mix(9,2.1,close);
+    const outerL = Math.min(4, (16-left)*.6);
+    const outerR = Math.min(4, (16-right)*.6);
+    const d = [
+      "M0 16", "C0",left+outerL,3,left,a,left,
+      "C",cx-span,left,cx-span,waist,cx,waist,
+      "C",cx+span,waist,cx+span,right,b,right,
+      "C",Math.max(65,b),right,68,right+outerR,68,16,
+      "C68",32-right-outerR,Math.max(65,b),32-right,b,32-right,
+      "C",cx+span,32-right,cx+span,32-waist,cx,32-waist,
+      "C",cx-span,32-waist,cx-span,32-left,a,32-left,
+      "C3",32-left,0,32-left-outerL,0,16,"Z"
+    ].join(" ");
+    return {d, left, right, waist, span, appear, merge};
+  }
+  let reverseThumb = false;
+  let thumbPosition = 0, motionBlend = 0;
+  function paintThumb(value, pulse = 0) {
+    thumbPosition = value;
+    progress = Math.max(0, Math.min(1, value));
+    const p = progress;
+    if (slide && slid) displayStats(p, slide.delta, (value - slide.start)*slide.width);
+    else displayStats(p);
+    const squeeze = reduced.matches ? 0 : Math.sin(Math.PI * p);
+    const color = [188,235,217].map((v,i) => Math.round(v + ([201,220,241][i]-v)*p));
+    const set = (key,val) => tabs.style.setProperty("--"+key,String(val));
+    set("slide", (100*p)+"%");
+    set("tint","rgb("+color.join(",")+")");
+    const travel = reverseThumb ? 1-p : p;
+    const shape = lobeShape(travel,motionBlend);
+    const plain = reduced.matches || shape.appear < .0001 || shape.merge > .9999;
+    set("contour", plain ? "none" : 'path("' + shape.d + '")');
+    const maxWidth = 1 + 2 * Math.min(p, 1-p);
+    const length = 1 + .76*squeeze*squeeze + .17*shape.appear*(1-smoothPhase(travel/.4)) + pulse;
+    set("sx", (reverseThumb ? -1 : 1)*Math.min(maxWidth, length));
+    set("sy", 1);
+    set("push", (5*squeeze)+"px");
+    set("leftScale",1 - .09*squeeze);
+    set("rightScale",1 + .06*p - .17*squeeze + pulse*.5);
+  }
+  function followThumb(now) {
+    if (!slide || !dialog.open) return;
+    slide.frame = null;
+    const dt = Math.max(.001,(now-slide.last)/1000);
+    slide.last = now;
+    const distance = slide.target - thumbPosition;
+    // Blend over distance too, so holding the pointer still freezes the shape.
+    const mix = (1-Math.exp(-dt/.035))*Math.min(1, Math.abs(distance)*40);
+    motionBlend += (slide.fast-motionBlend)*mix;
+    if (Math.abs(distance) < .001) {
+      slide.velocity = 0;
+      return paintThumb(slide.target);
+    }
+    // Viscous follow with a little extra resistance through the squeeze.
+    // Re-evaluate damping within a frame, even after a large pointer jump.
+    let next = thumbPosition;
+    const count = Math.min(240, Math.ceil(dt/.004));
+    for (let i=0; i<count; i++) {
+      const tau = .024 * resistance(next);
+      const stepTime = dt/count;
+      const delta = (slide.target-next) * (1-Math.exp(-stepTime/tau));
+      const limit = stepTime * 5;
+      next += delta + motionBlend*(limit*Math.tanh(delta/limit)-delta);
+    }
+    const step = next-thumbPosition;
+    slide.velocity = step/dt;
+    paintThumb(thumbPosition+step);
+    slide.frame = requestAnimationFrame(followThumb);
+  }
+  function settle(goal, velocity = 0) {
+    cancelAnimationFrame(settling);
+    const origin = thumbPosition, start = performance.now();
+    const decay = 14 + 4*motionBlend;
+    const frequency = 17 - 4*motionBlend;
+    if (reduced.matches) return paintThumb(goal);
+    function step(now) {
+      if (!dialog.open) return;
+      const t = Math.max(0,(now-start)/1000);
+      if (t >= .46) { motionBlend = 0; return paintThumb(goal); }
+      const k = 1 - Math.exp(-decay*t)*(Math.cos(frequency*t)+decay/frequency*Math.sin(frequency*t));
+      const pulse = (.105-.065*motionBlend)*Math.sin(20*t)*Math.exp(-7*t);
+      const inertia = velocity*Math.exp(-decay*t)*Math.sin(frequency*t)/frequency;
+      paintThumb(origin + (goal-origin)*k + inertia, pulse);
+      settling = requestAnimationFrame(step);
+    }
+    settling = requestAnimationFrame(step);
+  }
+  function choose(button, velocity = 0) {
+    if (!slid) reverseThumb = button === graph;
+    settle(button === graph ? 0 : 1, velocity);
+    switchView(button);
+  }
+  for (const button of [graph,list]) {
+    button.onclick = e => {
+      if (!slid || !e.detail) choose(button);
+      slid = false;
+    };
+    button.onpointerdown = e => {
+      if (!e.isPrimary || e.button !== 0 || slide) return;
+      slid = false;
+      reverseThumb = !map;
+      slide = {id:e.pointerId, x:e.clientX, sampleX:e.clientX, sampleTime:e.timeStamp ?? performance.now(), speed:0, fast:0, start:thumbPosition, width:button.offsetWidth, last:performance.now(), frame:null, velocity:0};
+      button.setPointerCapture(e.pointerId);
+    };
+    button.onpointermove = e => {
+      if (slide?.id !== e.pointerId) return;
+      slide.fast = sampleSpeed(slide, e.clientX, e.timeStamp ?? performance.now());
+      const delta = e.clientX - slide.x;
+      if (!slid && Math.abs(delta) < 4) return;
+      if (!slid) slide.last = performance.now();
+      slid = true;
+      cancelAnimationFrame(settling);
+      slide.delta = delta;
+      const raw = positionAt(effort(slide.start) + delta / slide.width);
+      const edge = Math.max(0,Math.min(1,raw));
+      const excess = raw-edge;
+      slide.target = edge + .085*Math.tanh(excess*3);
+      if (reduced.matches) return paintThumb(edge);
+      if (slide.frame === null) slide.frame = requestAnimationFrame(followThumb);
+    };
+    button.onpointerup = button.onpointercancel = button.onlostpointercapture = e => {
+      if (slide?.id !== e.pointerId) return;
+      const {frame,velocity} = slide;
+      cancelAnimationFrame(frame);
+      slide = null;
+      if (!slid) return;
+      if (e.type === "pointerup") {
+        // Commit the side of the visible larger lobe only on release.
+        choose(progress >= (reverseThumb ? 1-lobeCrossover : lobeCrossover) ? list : graph, Math.max(-3,Math.min(3,velocity)));
+      }
+      else settle(map ? 0 : 1);
+    };
+  }
+  search.oninput = render;
+  render();
   document.body.append(host);
   dialog.showModal();
 }
@@ -3132,7 +3682,7 @@ async function routeToDsh(event) {
   }
   const draft = getComposerText(editor);
   const match = /^\s*todsh(?=$|[\s:：])[\s:：]*([\s\S]*)$/i.exec(draft);
-  const listOnly = /^\/?tolist$/i.test(draft.trim());
+  const listOnly = /^\/?(tolist|toshow)$/i.exec(draft.trim())?.[1].toLowerCase();
   if (!match && !listOnly) return;
   event.preventDefault();
   event.stopImmediatePropagation();
@@ -3140,13 +3690,16 @@ async function routeToDsh(event) {
   if (listOnly) {
     dshPending = true;
     try {
-      const reply = await relayFetch("/tolist", "POST", {});
+      const current = /\/c\/([\w-]{1,128})\/?$/.exec(window.location.pathname)?.[1] || "";
+      const reply = await relayFetch("/" + listOnly, "POST", { current });
       if (!reply.data?.ok) {
-        setStatus("error", "tolist: " + (reply.status === 404 ? "请重启中继" : reply.data?.error || reply.error || "查询失败"), true);
+        setStatus("error", listOnly + ": " + (reply.status === 404 ? "请重启中继" : reply.data?.error || reply.error || "查询失败"), true);
         return;
       }
+      try { showDshList(reply.data.list, listOnly, current); }
+      catch { return setStatus("error", "请重启新版中继再查询", true); }
       if (editor.isConnected && getComposerText(editor) === draft) clearComposer(editor);
-      showDshList(reply.data.list);
+
     } finally { dshPending = false; }
     return;
   }
