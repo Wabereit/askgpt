@@ -421,10 +421,66 @@ class BridgeHandler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError):
             pass
 
+    def _handle_tolist(self) -> None:
+        import re
+        import subprocess
+        from pathlib import Path
+        if (self.headers.get("X-AskGPT-Command") != "tolist" or
+                not re.fullmatch(r"chrome-extension://[a-p]{32}", self.headers.get("Origin", ""))):
+            raise ApiError(403, "extension_required")
+        self._read_json_object()
+        try:
+            result = subprocess.run(
+                ["node", str(Path(__file__).with_name("todsh.mjs")), "tolist"],
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                timeout=22, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except (OSError, subprocess.TimeoutExpired):
+            raise ApiError(503, "list_unavailable")
+        if result.returncode:
+            raise ApiError(502, "list_failed")
+        self._send_json(200, {"ok": True, "list": result.stdout.decode("utf-8")})
+
+    def _handle_todsh(self) -> None:
+        # Only extension service workers can supply this header cross-origin.
+        import re
+        import subprocess
+        from pathlib import Path
+        if (self.headers.get("X-AskGPT-Command") != "todsh" or
+                not re.fullmatch(r"chrome-extension://[a-p]{32}", self.headers.get("Origin", ""))):
+            raise ApiError(403, "extension_required")
+        data = self._read_json_object()
+        text, msg_id = data.get("text"), data.get("id")
+        if not isinstance(text, str) or not text.strip() or len(text) > 32000:
+            raise ApiError(400, "invalid_text")
+        if not isinstance(msg_id, str) or not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", msg_id):
+            raise ApiError(400, "invalid_message_id")
+        root = Path(__file__).resolve().parent
+        try:
+            target = (root / "todsh.target").read_text(encoding="utf-8-sig").strip()
+        except OSError:
+            raise ApiError(503, "configure_todsh.target")
+        if not re.fullmatch(r"dsh:session-[a-f0-9-]{36}", target):
+            raise ApiError(503, "invalid_todsh_target")
+        payload = dict(session_id=target, text=text.strip(), client_msg_id=msg_id)
+        try:
+            result = subprocess.run(
+                ["node", str(root / "todsh.mjs")], input=json.dumps(payload).encode(),
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=25,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except (OSError, subprocess.TimeoutExpired):
+            raise ApiError(503, "dsh_unreachable")
+        if result.returncode:
+            raise ApiError(502, "dsh_send_failed")
+        self._send_json(200, {"ok": True})
+
     def do_POST(self) -> None:
         parsed = urlsplit(self.path)
         try:
-            if parsed.path == "/ask":
+            if parsed.path == "/tolist":
+                self._handle_tolist()
+            elif parsed.path == "/todsh":
+                self._handle_todsh()
+            elif parsed.path == "/ask":
                 self._handle_ask()
             elif parsed.path == "/result":
                 self._handle_result()

@@ -42,7 +42,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$Version = '1.0.4'
+$Version = '1.1.0'
 $PackageRoot = $PSScriptRoot
 
 function Write-Utf8NoBom {
@@ -225,6 +225,10 @@ if ($null -ne $config -and $null -ne $config.port) {
 
 # --- Copy relay + extension -------------------------------------------------
 New-Item -ItemType Directory -Path $bridgeDir -Force | Out-Null
+$tolistDir = Join-Path $DshHome 'skills\tolist'
+New-Item -ItemType Directory -Path $tolistDir -Force | Out-Null
+Copy-Item -LiteralPath (Join-Path $PackageRoot 'tolist\SKILL.md') -Destination $tolistDir -Force
+Copy-Item -LiteralPath (Join-Path $PackageRoot 'todsh.mjs') -Destination (Join-Path $bridgeDir 'todsh.mjs') -Force
 Copy-Item -LiteralPath (Join-Path $PackageRoot 'relay.py') -Destination (Join-Path $bridgeDir 'relay.py') -Force
 Copy-Item -LiteralPath (Join-Path $PackageRoot 'start-relay.cmd') -Destination (Join-Path $bridgeDir 'start-relay.cmd') -Force
 if (Test-Path -LiteralPath (Join-Path $PackageRoot 'README.md')) {

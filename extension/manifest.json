@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "AskGPT",
-  "version": "1.0.4",
+  "version": "1.1.0",
   "description": "Local automation helper that sends questions to your own logged-in ChatGPT tab through normal page input.",
   "host_permissions": [
     "https://chatgpt.com/*",

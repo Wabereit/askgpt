@@ -1,4 +1,4 @@
-# AskGPT 1.0.4（Windows / DSH Desktop / Edge）
+# AskGPT 1.1.0（Windows / DSH Desktop / Edge）
 
 AskGPT 是一个基于 Edge 浏览器扩展的本地自动化辅助工具，目的是减少在项目和 ChatGPT 网页之间来回切换：它把当前项目中的问题送进**你自己已登录的 ChatGPT 网页**，再把回答带回项目。
 
@@ -23,7 +23,7 @@ AskGPT 是一个基于 Edge 浏览器扩展的本地自动化辅助工具，目�
 1. 先阅读仓库 README.md，确认本机满足前置条件：Windows 10/11、已安装 DSH Desktop、Microsoft Edge、Python 3（3.8+）。缺少必需组件就停下来告诉我缺什么、怎么安装。
 2. 从最新 Release 下载名称匹配 askgpt-*-windows.zip 的安装包（Release 页面：https://github.com/Wabereit/askgpt/releases/latest ）。可用 GitHub API 查询资产下载链接：
    https://api.github.com/repos/Wabereit/askgpt/releases/latest
-   把 zip 保存到 %USERPROFILE%\AskGPT 并解压；解压后会得到 %USERPROFILE%\AskGPT\askgpt-<版本>\ 目录（例如 askgpt-1.0.4）。
+   把 zip 保存到 %USERPROFILE%\AskGPT 并解压；解压后会得到 %USERPROFILE%\AskGPT\askgpt-<版本>\ 目录（例如 askgpt-1.1.0）。
 3. 在解压目录中按包内 SHA256SUMS.txt 校验：逐行核对清单中每个文件的 SHA-256（PowerShell 可用 Get-FileHash -Algorithm SHA256 <文件>），有任何不一致就停止并告诉我，不要继续安装。
 4. 进入解压后的 askgpt-<版本> 目录（install.ps1 所在目录），执行安装脚本：
    powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -ConversationId current
@@ -257,7 +257,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\uninstall.ps1 -DshHome "<�
 ## 7. 目录结构
 
 ```text
-askgpt-1.0.4/
+askgpt-1.1.0/
 ├─ install.ps1 / setup.cmd / uninstall.ps1
 ├─ verify.ps1                  自检脚本（临时目录，不污染真实配置）
 ├─ relay.py                    本地 relay（Python 标准库）
@@ -296,3 +296,13 @@ AskGPT 以 **GNU General Public License v3.0（GPL-3.0）** 发布。完整许�
 你可以自由使用、修改和再分发本软件；再分发时须继续以 GPL-3.0 提供源码并保留版权声明。本软件按“现状”提供，不附带任何明示或默示担保，详见许可证正文。
 
 再次说明：AskGPT 是非官方工具，与 OpenAI 无关联，不调用 OpenAI 官方 API，不保存账号、Cookie 或聊天记录；使用者应遵守 ChatGPT 与 Microsoft Edge 的服务条款，风险自担。
+
+## 网页转发和会话查询
+
+需要 Node.js、DSH Desktop 和 Agents Anywhere Connector。在安装目录（默认 %USERPROFILE%\.dsh\chatgpt-commander-bridge）创建 UTF-8 文件 `todsh.target`，写入一行 dsh:session-<UUID>。重启中继，重新加载扩展并刷新网页。
+
+在 ChatGPT 输入 todsh 加空格和正文，按回车或点击发送。扩展拦截提交，发往默认 DSH 会话，附上网页链接。Shift+Enter 换行。失败保留草稿。网页本身仍可读取输入内容。
+
+在 DSH 输入 tolist 或 /tolist，也可以在安装目录执行 node todsh.mjs tolist。按网页 ID 和目标会话去重，显示最近成功转发时间。多个网页可以共享同一目标。未分配网页 ID 的新对话和旧版消息不计入历史。todsh-history 仅保存两端 ID 和时间，不保存正文。
+
+网页输入 tolist 或 /tolist 并发送，在当前页查看同一份列表。点击链接打开来源对话。查询不会发送聊天消息。更新后重启 relay.py、重载扩展并刷新网页。

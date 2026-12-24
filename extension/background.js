@@ -4,7 +4,7 @@
 // from here avoids page CORS / mixed-content restrictions, and host_permissions
 // covers 127.0.0.1 and localhost. No cookies, credentials, or tokens are used.
 const RELAY_ORIGIN = "http://127.0.0.1:8765";
-const ALLOWED_PATHS = new Set(["/poll", "/result"]);
+const ALLOWED_PATHS = new Set(["/poll", "/result", "/todsh", "/tolist"]);
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (!message || message.type !== "relayFetch") {
@@ -37,6 +37,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       };
       if (method === "POST") {
         init.headers = { "Content-Type": "application/json" };
+        if (pathname === "/todsh" || pathname === "/tolist") init.headers["X-AskGPT-Command"] = pathname.slice(1);
         init.body = JSON.stringify(message.body === undefined ? {} : message.body);
       }
       const response = await fetch(RELAY_ORIGIN + path, init);

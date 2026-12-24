@@ -372,6 +372,7 @@ function setStatus(state, detail, rememberOutcome) {
       const shortDetail = shortenStatusDetail(detail, 48);
       if (shortDetail) text = "Bridge: error - " + shortDetail;
     }
+    if (state === "success" && detail === "已发送至 DSH") text = detail;
     if (ui.text.textContent !== text) ui.text.textContent = text;
     const titleDetail = detail ? " - " + detail : "";
     ui.host.title = "AskGPT" + titleDetail;
@@ -3088,6 +3089,90 @@ async function handleRequest(request) {
 /* ------------------------------------------------------------------ */
 /* Poll loop                                                           */
 /* ------------------------------------------------------------------ */
+
+// Only intercept a real send gesture in the main composer, never transcript text.
+function showDshList(result) {
+  const host = document.createElement("div");
+  const shadow = host.attachShadow({ mode: "closed" });
+  const dialog = document.createElement("dialog");
+  dialog.style.cssText = "width:min(680px,85vw);max-height:70vh;overflow:auto;padding:24px;border:1px solid #999;border-radius:16px;background:Canvas;color:CanvasText;font:15px/1.7 system-ui;white-space:pre-wrap;overflow-wrap:anywhere";
+  const close = document.createElement("button");
+  close.textContent = "关闭";
+  close.style.cssText = "float:right;cursor:pointer;padding:4px 12px";
+  close.onclick = () => dialog.close();
+  dialog.onclose = () => host.remove();
+  dialog.append(close, "ChatGPT → DSH\n\n");
+  for (const part of result.split(/(https:\/\/chatgpt\.com\/c\/[a-zA-Z0-9_-]+)/)) {
+    if (part.startsWith("https://chatgpt.com/c/")) {
+      const link = document.createElement("a");
+      link.href = link.textContent = part;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      dialog.append(link);
+    } else dialog.append(part);
+  }
+  shadow.append(dialog);
+  document.body.append(host);
+  dialog.showModal();
+}
+
+let dshPending = false;
+let dshRetry = null;
+async function routeToDsh(event) {
+  if (!event.isTrusted || event.defaultPrevented) return;
+  if (event.type === "keydown" && (event.key !== "Enter" || event.shiftKey ||
+      event.isComposing || event.keyCode === 229)) return;
+  const editor = findComposer();
+  if (!editor) return;
+  if (event.type === "keydown" && !editor.contains(event.target)) return;
+  if (event.type === "click") {
+    const button = event.target.closest?.("button");
+    if (!button || !(button === findSendButton(false, editor) ||
+        button.matches('[data-testid="send-button"],#composer-submit-button'))) return;
+  }
+  const draft = getComposerText(editor);
+  const match = /^\s*todsh(?=$|[\s:：])[\s:：]*([\s\S]*)$/i.exec(draft);
+  const listOnly = /^\/?tolist$/i.test(draft.trim());
+  if (!match && !listOnly) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  if (dshPending || event.repeat) return;
+  if (listOnly) {
+    dshPending = true;
+    try {
+      const reply = await relayFetch("/tolist", "POST", {});
+      if (!reply.data?.ok) {
+        setStatus("error", "tolist: " + (reply.status === 404 ? "请重启中继" : reply.data?.error || reply.error || "查询失败"), true);
+        return;
+      }
+      if (editor.isConnected && getComposerText(editor) === draft) clearComposer(editor);
+      showDshList(reply.data.list);
+    } finally { dshPending = false; }
+    return;
+  }
+  const body = match[1].trim();
+  if (!body) return setStatus("error", "todsh 后请输入正文", true);
+  dshPending = true;
+  try {
+    const id = /(?:^|\/)c\/([a-zA-Z0-9_-]{1,128})\/?$/.exec(window.location.pathname)?.[1];
+    const source = id ? "https://chatgpt.com/c/" + id : "未分配对话 ID";
+    const text = "[ChatGPT] " + source + "\n" + body;
+    if (dshRetry?.text !== text) dshRetry = { text, id: crypto.randomUUID() };
+    setStatus("sending", "DSH");
+    const reply = await relayFetch("/todsh", "POST", dshRetry);
+    if (!reply.ok || !reply.data?.ok) {
+      setStatus("error", "DSH: " + (reply.data?.error || reply.error || "发送未确认"), true);
+      return;
+    }
+    dshRetry = null;
+    if (editor.isConnected && getComposerText(editor) === draft) clearComposer(editor);
+    setStatus("success", "已发送至 DSH", true);
+  } finally {
+    dshPending = false;
+  }
+}
+window.addEventListener("keydown", routeToDsh, true);
+window.addEventListener("click", routeToDsh, true);
 
 let pollLoopStarted = false;
 
